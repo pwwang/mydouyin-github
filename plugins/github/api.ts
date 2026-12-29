@@ -20,7 +20,7 @@ export const SITE_ORIGIN = "https://github.com";
 export const API_ORIGIN = "https://api.github.com";
 export const RAW_ORIGIN = "https://raw.githubusercontent.com";
 export const OPENGRAPH_ORIGIN = "https://opengraph.githubassets.com";
-export const USER_AGENT = "MyDouyin-MyGitHub/0.2.0";
+export const USER_AGENT = "MyDouyin-MyGitHub/0.2.1";
 
 const TTL_TRENDING_MS = 20 * 60 * 1000;
 const TTL_SEARCH_MS = 15 * 60 * 1000;
@@ -96,6 +96,21 @@ const NAMED_ENTITIES: Record<string, string> = {
   rdquo: "”",
   lsquo: "‘",
   rsquo: "’",
+  ensp: " ",
+  emsp: " ",
+  thinsp: " ",
+  bull: "•",
+  laquo: "«",
+  raquo: "»",
+  larr: "←",
+  rarr: "→",
+  uarr: "↑",
+  darr: "↓",
+  harr: "↔",
+  le: "≤",
+  ge: "≥",
+  ne: "≠",
+  infin: "∞",
 };
 
 export interface ChapterImage {
@@ -1024,31 +1039,341 @@ function getHtmlAttr(tag: string, name: string): string {
   return m ? decodeHtmlEntities((m[1] ?? m[2] ?? m[3] ?? "").trim()) : "";
 }
 
-function cleanInlineMarkdown(text: string): string {
-  let s = text;
-  // Convert inline HTML anchors keeping text
-  s = s.replace(/<a\b[^>]*>([\s\S]*?)<\/a>/gi, "$1");
-  // Convert inline HTML breaks
+type RefMap = Record<string, string>;
+
+function isCjkChar(ch: string): boolean {
+  if (!ch) return false;
+  const c = ch.charCodeAt(0);
+  return (
+    (c >= 0x3000 && c <= 0x30ff) ||
+    (c >= 0x3400 && c <= 0x4dbf) ||
+    (c >= 0x4e00 && c <= 0x9fff) ||
+    (c >= 0xf900 && c <= 0xfaff) ||
+    (c >= 0xff00 && c <= 0xffef)
+  );
+}
+
+function joinSoftLines(lines: string[]): string {
+  let out = "";
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (!out) {
+      out = line;
+      continue;
+    }
+    const prev = out.charAt(out.length - 1);
+    const next = line.charAt(0);
+    out += isCjkChar(prev) && isCjkChar(next) ? line : ` ${line}`;
+  }
+  return out;
+}
+
+function protectInlineCode(input: string, protect: (value: string) => string): string {
+  let out = "";
+  let i = 0;
+  const n = input.length;
+  while (i < n) {
+    const ch = input.charAt(i);
+    if (ch !== "`") {
+      out += ch;
+      i++;
+      continue;
+    }
+    let runEnd = i + 1;
+    while (runEnd < n && input.charAt(runEnd) === "`") runEnd++;
+    const runLen = runEnd - i;
+    let search = runEnd;
+    let close = -1;
+    while (search < n) {
+      if (input.charAt(search) === "`") {
+        let k = search + 1;
+        while (k < n && input.charAt(k) === "`") k++;
+        if (k - search === runLen) {
+          close = search;
+          break;
+        }
+        search = k;
+      } else {
+        search++;
+      }
+    }
+    if (close >= 0) {
+      let inner = input.slice(runEnd, close);
+      if (
+        inner.length >= 2 &&
+        inner.charAt(0) === " " &&
+        inner.charAt(inner.length - 1) === " " &&
+        /[^ ]/.test(inner)
+      ) {
+        inner = inner.slice(1, inner.length - 1);
+      }
+      out += protect(inner);
+      i = close + runLen;
+    } else {
+      out += input.slice(i, runEnd);
+      i = runEnd;
+    }
+  }
+  return out;
+}
+
+function protectIntrawordUnderscores(input: string, protect: (value: string) => string): string {
+  let out = "";
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charAt(i);
+    if (ch === "_" && i > 0 && i + 1 < input.length) {
+      const prev = input.charAt(i - 1);
+      const next = input.charAt(i + 1);
+      if (/[A-Za-z0-9]/.test(prev) && /[A-Za-z0-9]/.test(next)) {
+        out += protect("_");
+        continue;
+      }
+    }
+    out += ch;
+  }
+  return out;
+}
+
+function stripEmphasis(input: string): string {
+  let s = input;
+  s = s.replace(/~~([^~\n]+)~~/g, "$1");
+  s = s.replace(/\*\*([^\n]*?)\*\*/g, "$1");
+  s = s.replace(/(^|[^A-Za-z0-9_])__([^\n]*?)__(?=[^A-Za-z0-9_]|$)/g, "$1$2");
+  s = s.replace(/\*([^\s*\n](?:[^*\n]*[^\s*\n])?)\*/g, "$1");
+  s = s.replace(/(^|[^A-Za-z0-9_])_([^\s_\n](?:[^_\n]*[^\s_\n])?)_(?=[^A-Za-z0-9_]|$)/g, "$1$2");
+  return s;
+}
+
+function extractLinkDestination(raw: string): string {
+  const t = raw.trim();
+  if (!t) return "";
+  if (t.charAt(0) === "<") {
+    const end = t.indexOf(">");
+    if (end > 0) return decodeHtmlEntities(t.slice(1, end).trim());
+  }
+  let sp = -1;
+  for (let p = 0; p < t.length; p++) {
+    if (/\s/.test(t.charAt(p))) {
+      sp = p;
+      break;
+    }
+  }
+  const url = sp >= 0 ? t.slice(0, sp) : t;
+  return decodeHtmlEntities(url.trim());
+}
+
+function isBareUrlValue(value: string): boolean {
+  return /^(?:https?:\/\/|ftp:\/\/|mailto:|www\.)\S+$/i.test(value);
+}
+
+function renderLinkLabel(
+  labelRaw: string,
+  url: string,
+  protect: (value: string) => string,
+): string {
+  const label = labelRaw.trim();
+  if (!label) {
+    return url ? protect(decodeHtmlEntities(url)) : "";
+  }
+  if (isBareUrlValue(label)) {
+    return protect(decodeHtmlEntities(label));
+  }
+  return labelRaw;
+}
+
+function processMarkdownLinks(
+  input: string,
+  refs: RefMap,
+  protect: (value: string) => string,
+): string {
+  let out = "";
+  let i = 0;
+  const n = input.length;
+  while (i < n) {
+    const ch = input.charAt(i);
+    if (ch !== "[") {
+      out += ch;
+      i++;
+      continue;
+    }
+    let j = i + 1;
+    let depth = 1;
+    let close = -1;
+    while (j < n) {
+      const c = input.charAt(j);
+      if (c === "[") {
+        depth++;
+      } else if (c === "]") {
+        depth--;
+        if (depth === 0) {
+          close = j;
+          break;
+        }
+      }
+      j++;
+    }
+    if (close < 0) {
+      out += "[";
+      i++;
+      continue;
+    }
+    const labelRaw = input.slice(i + 1, close);
+    const nextChar = close + 1 < n ? input.charAt(close + 1) : "";
+
+    if (nextChar === "(") {
+      let k = close + 2;
+      let pdepth = 1;
+      let quote = "";
+      while (k < n) {
+        const c = input.charAt(k);
+        if (quote) {
+          if (c === quote) quote = "";
+          k++;
+          continue;
+        }
+        if (c === '"' || c === "'") {
+          quote = c;
+          k++;
+          continue;
+        }
+        if (c === "(") {
+          pdepth++;
+          k++;
+          continue;
+        }
+        if (c === ")") {
+          pdepth--;
+          if (pdepth === 0) break;
+          k++;
+          continue;
+        }
+        k++;
+      }
+      if (pdepth !== 0) {
+        out += "[";
+        i++;
+        continue;
+      }
+      const url = extractLinkDestination(input.slice(close + 2, k));
+      out += renderLinkLabel(labelRaw, url, protect);
+      i = k + 1;
+      continue;
+    }
+
+    if (nextChar === "[") {
+      const refClose = input.indexOf("]", close + 2);
+      if (refClose < 0) {
+        out += "[";
+        i++;
+        continue;
+      }
+      const refRaw = input.slice(close + 2, refClose).trim();
+      const key = (refRaw || labelRaw.trim()).toLowerCase();
+      const url = key && refs[key] ? refs[key] : "";
+      out += renderLinkLabel(labelRaw, url, protect);
+      i = refClose + 1;
+      continue;
+    }
+
+    out += input.slice(i, close + 1);
+    i = close + 1;
+  }
+  return out;
+}
+
+function cleanInlineMarkdown(text: string, refs: RefMap): string {
+  if (!text) return "";
+  let s = text.replace(/\r\n?/g, "\n");
+  const store: string[] = [];
+  const protect = (value: string): string => {
+    const id = store.length;
+    store.push(value);
+    return `\uE000${id}\uE001`;
+  };
+  const restore = (value: string): string =>
+    value.replace(/\uE000(\d+)\uE001/g, (_full, idx: string) => store[Number(idx)] ?? "");
+
+  // Inline code spans, backslash escapes, and angle-bracket autolinks are parked
+  // behind placeholders so later markdown/HTML passes cannot alter their text.
+  s = protectInlineCode(s, protect);
+  s = s.replace(
+    /\\([!"#$%&'()*+,\-.\/:;<=>?@\[\\\]^_`{|}~])/g,
+    (_full, ch: string) => protect(ch),
+  );
+  s = s.replace(/<\s*((?:https?|ftp):\/\/[^<>\s]+)\s*>/gi, (_full, url: string) =>
+    protect(decodeHtmlEntities(url)),
+  );
+  s = s.replace(/<\s*(mailto:[^<>\s]+)\s*>/gi, (_full, url: string) =>
+    protect(decodeHtmlEntities(url).replace(/^mailto:/i, "")),
+  );
   s = s.replace(/<br\s*\/?>/gi, " ");
-  // Strip remaining inline HTML tags
-  s = s.replace(/<[^>]+>/g, "");
-  // Strip Markdown links [label](url) keeping label
-  s = s.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
-  // Strip reference links [label][ref]
-  s = s.replace(/\[([^\]]+)\]\[[^\]]*\]/g, "$1");
-  // Strip emphasis/code/strikethrough delimiters
-  s = s.replace(/`([^`]+)`/g, "$1");
-  s = s.replace(/\*\*([^*]+)\*\*/g, "$1");
-  s = s.replace(/__([^_]+)__/g, "$1");
-  s = s.replace(/~~([^~]+)~~/g, "$1");
-  s = s.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, "$1$2");
-  return decodeHtmlEntities(s).replace(/[ \t]+/g, " ").trim();
+
+  // Any image markup left after extraction is dropped.
+  s = s.replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
+  s = s.replace(/!\[[^\]]*\]\[[^\]]*\]/g, " ");
+  s = s.replace(/!\[[^\]]*\]/g, " ");
+
+  s = processMarkdownLinks(s, refs, protect);
+  s = protectIntrawordUnderscores(s, protect);
+  s = stripEmphasis(s);
+
+  s = decodeHtmlEntities(s);
+  s = s.replace(/<\/?[A-Za-z][A-Za-z0-9:-]*(?:\s[^<>]*)?\/?>/g, " ");
+  s = s.replace(/[\u00a0\u200b\u200c\u200d]/g, " ");
+  s = s.replace(/\s+/g, " ").trim();
+  s = restore(s);
+  s = s.replace(/[\u00a0\u200b\u200c\u200d]/g, " ");
+  s = s.replace(/\s+/g, " ").trim();
+  return s;
 }
 
 function frameHeading(level: number, text: string): string {
-  if (level <= 1) return `【${text}】`;
+  if (level <= 1) return `❖ ${text}`;
   if (level === 2) return `◆ ${text}`;
   return `▸ ${text}`;
+}
+
+function isFenceClose(line: string, fenceChar: string, fenceLen: number): boolean {
+  const m = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
+  return !!m && m[1].charAt(0) === fenceChar && m[1].length >= fenceLen;
+}
+
+function isPipeSeparator(line: string): boolean {
+  const t = line.trim();
+  if (t.indexOf("|") < 0) return false;
+  let core = t;
+  if (core.charAt(0) === "|") core = core.slice(1);
+  if (core.charAt(core.length - 1) === "|") core = core.slice(0, core.length - 1);
+  const cells = core.split("|");
+  if (cells.length === 0) return false;
+  let hasDash = false;
+  for (const cell of cells) {
+    if (!/^[ \t]*:?-+:?[ \t]*$/.test(cell)) return false;
+    if (cell.indexOf("-") >= 0) hasDash = true;
+  }
+  return hasDash;
+}
+
+function extractSummaryInner(line: string): string | null {
+  let s = line.trim();
+  s = s.replace(
+    /^(?:<(?:details|div|p|center|section|article|header|footer|figure)\b[^>]*>\s*)+/i,
+    "",
+  );
+  s = s.replace(
+    /(?:\s*<\/(?:details|div|p|center|section|article|header|footer|figure)>\s*)+$/i,
+    "",
+  );
+  const m = /^<summary\b[^>]*>([\s\S]*?)<\/summary>$/i.exec(s);
+  return m ? m[1] : null;
+}
+
+function getHtmlImageSrc(tag: string): string {
+  const src = getHtmlAttr(tag, "src");
+  const dataSrc = getHtmlAttr(tag, "data-src");
+  if (dataSrc && (!src || /^data:/i.test(src))) return dataSrc;
+  return src || dataSrc;
 }
 
 export function markdownToChapter(
@@ -1083,174 +1408,491 @@ export function markdownToChapter(
     return true;
   };
 
-  // Pre-clean HTML comments, scripts, styles, and normalize line endings
-  let source = md
-    .replace(/\r\n?/g, "\n")
+  // ---------- Pre-pass ----------
+  let source = md.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  source = source
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "");
-
-  // Convert HTML <pre> blocks into fenced code blocks before line-by-line scan
   source = source.replace(/<pre\b[^>]*>([\s\S]*?)<\/pre>/gi, (_full, inner: string) => {
-    const code = decodeHtmlEntities(inner.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, ""));
+    const code = decodeHtmlEntities(
+      inner.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, ""),
+    );
     return `\n\`\`\`\n${code}\n\`\`\`\n`;
   });
 
-  const lines = source.split("\n");
-  let inCode = false;
-  let codeFence = "";
-  let codeCount = 0;
-  let codeOmitted = 0;
+  let lines = source.split("\n");
 
-  for (let i = 0; i < lines.length && !truncated; i++) {
+  // YAML front matter at the very top.
+  if (lines.length > 0 && lines[0].trim() === "---") {
+    for (let j = 1; j < lines.length; j++) {
+      const lt = lines[j].trim();
+      if (lt === "---" || lt === "...") {
+        lines = lines.slice(j + 1);
+        break;
+      }
+    }
+  }
+
+  // Reference definitions (link and image definitions share one map).
+  const refs: RefMap = {};
+  const defRe = /^\[([^\]]+)\]:[ \t]*(?:<([^>]+)>|(\S+))(?:[ \t]+["'(].*)?[ \t]*$/;
+  const filteredLines: string[] = [];
+  let defFenceChar = "";
+  let defFenceLen = 0;
+  for (const line of lines) {
+    if (defFenceChar) {
+      if (isFenceClose(line, defFenceChar, defFenceLen)) defFenceChar = "";
+      filteredLines.push(line);
+      continue;
+    }
+    const fenceM = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fenceM) {
+      defFenceChar = fenceM[1].charAt(0);
+      defFenceLen = fenceM[1].length;
+      filteredLines.push(line);
+      continue;
+    }
+    const defM = defRe.exec(line);
+    if (defM) {
+      const key = defM[1].trim().toLowerCase();
+      const rawUrl = (defM[2] || defM[3] || "").trim();
+      if (key && rawUrl && refs[key] === undefined) {
+        refs[key] = decodeHtmlEntities(rawUrl);
+      }
+      filteredLines.push("");
+      continue;
+    }
+    filteredLines.push(line);
+  }
+  lines = filteredLines;
+
+  // ---------- Shared helpers ----------
+  const extractImagesFrom = (text: string): string => {
+    let s = text;
+    // Linked reference image: [![alt][ref]][link]
+    s = s.replace(
+      /\[!\[([^\]]*)\]\[([^\]]*)\]\](?:\[[^\]]*\]|\([^)]*\))?/g,
+      (_full, alt: string, ref: string) => {
+        const key = (ref.trim() || alt.trim()).toLowerCase();
+        const url = key && refs[key] ? refs[key] : "";
+        if (url) pushImage(url);
+        return " ";
+      },
+    );
+    // Linked inline image: [![alt](img "title")](link)
+    s = s.replace(
+      /\[!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)\](?:\([^)]*\)|\[[^\]]*\])?/g,
+      (_full, _alt: string, url: string) => {
+        pushImage(url);
+        return " ";
+      },
+    );
+    // Inline image: ![alt](img "title")
+    s = s.replace(
+      /!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g,
+      (_full, _alt: string, url: string) => {
+        pushImage(url);
+        return " ";
+      },
+    );
+    // Reference image: ![alt][ref] and ![ref][]
+    s = s.replace(/!\[([^\]]*)\]\[([^\]]*)\]/g, (_full, alt: string, ref: string) => {
+      const key = (ref.trim() || alt.trim()).toLowerCase();
+      const url = key && refs[key] ? refs[key] : "";
+      if (url) pushImage(url);
+      return " ";
+    });
+    // Shortcut reference image / any stray image marker.
+    s = s.replace(/!\[([^\]]+)\]/g, (_full, alt: string) => {
+      const key = alt.trim().toLowerCase();
+      const url = key && refs[key] ? refs[key] : "";
+      if (url) pushImage(url);
+      return " ";
+    });
+    // Linked HTML image: <a ...><img ...></a>
+    s = s.replace(
+      /<a\b[^>]*>((?:\s|<img\b[^>]*>)+)<\/a>/gi,
+      (_full, inner: string) => {
+        const imgRe = /<img\b[^>]*>/gi;
+        let im: RegExpExecArray | null;
+        while ((im = imgRe.exec(inner)) !== null) {
+          const src = getHtmlImageSrc(im[0]);
+          if (src) pushImage(src);
+        }
+        return " ";
+      },
+    );
+    // Bare HTML image: <img src="..." /> or data-src
+    s = s.replace(/<img\b[^>]*>/gi, (tag: string) => {
+      const src = getHtmlImageSrc(tag);
+      if (src) pushImage(src);
+      return " ";
+    });
+    return s;
+  };
+
+  const clean = (text: string): string => cleanInlineMarkdown(text, refs);
+
+  const paraBuffer: string[] = [];
+  const flushParagraph = (): void => {
+    if (paraBuffer.length === 0) return;
+    const joined = joinSoftLines(paraBuffer);
+    paraBuffer.length = 0;
+    if (!joined || truncated) return;
+    const rest = extractImagesFrom(joined);
+    if (truncated) return;
+    const cleaned = clean(rest);
+    if (cleaned && !truncated) pushPara(cleaned);
+  };
+
+  const handleHeadingText = (level: number, text: string): void => {
+    if (truncated) return;
+    const rest = extractImagesFrom(text);
+    if (truncated) return;
+    const cleaned = clean(rest);
+    if (cleaned && !truncated) pushPara(frameHeading(level, cleaned));
+  };
+
+  const isContinuationBreaker = (line: string): boolean => {
+    const t = line.trim();
+    if (!t) return true;
+    if (/^ {0,3}>/.test(line)) return true;
+    if (/^ {0,3}(`{3,}|~{3,})/.test(line)) return true;
+    if (/^(#{1,6})(?:[ \t]+|$)/.test(t)) return true;
+    if (/^(?:[-*_][ \t]*){3,}$/.test(t)) return true;
+    if (/^<hr\b[^>]*\/?>\s*$/i.test(t)) return true;
+    if (/^<h[1-6]\b[^>]*>[\s\S]*<\/h[1-6]>\s*$/i.test(t)) return true;
+    if (
+      /^<\/?(?:div|p|center|section|figure|picture|source|details|summary|article|header|footer)\b[^>]*\/?>\s*$/i.test(
+        t,
+      )
+    ) {
+      return true;
+    }
+    if (/<table\b/i.test(t) || /<summary\b/i.test(t)) return true;
+    if (/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/.test(line)) return true;
+    if (t.charAt(0) === "|" || t.charAt(t.length - 1) === "|") return true;
+    if (/^ {0,3}(?:=+|-+)[ \t]*$/.test(line)) return true;
+    return false;
+  };
+
+  const pipeTableStart = (idx: number): boolean => {
+    const t = lines[idx].trim();
+    if (!t || t.indexOf("|") < 0) return false;
+    if (isPipeSeparator(t)) return false;
+    if (t.charAt(0) === "|" || t.charAt(t.length - 1) === "|") return true;
+    if (idx + 1 < lines.length && isPipeSeparator(lines[idx + 1].trim())) return true;
+    return false;
+  };
+
+  const listItemRe = /^([ \t]*)([-*+]|\d+[.)])[ \t]+(.*)$/;
+
+  // ---------- Block scan ----------
+  let i = 0;
+  const totalLines = lines.length;
+  while (i < totalLines && !truncated) {
     const rawLine = lines[i];
+    const tLine = rawLine.trim();
 
-    // Inside fenced code block
-    if (inCode) {
-      const closeRe = new RegExp(`^ {0,3}${codeFence[0]}{${codeFence.length},}\\s*$`);
-      if (closeRe.test(rawLine)) {
-        if (codeOmitted > 0) {
-          pushPara(`    ${t("mdCodeOmitted", { count: codeOmitted })}`);
+    if (!tLine) {
+      flushParagraph();
+      i++;
+      continue;
+    }
+
+    // Fenced code block (``` or ~~~), language tag is intentionally dropped.
+    const fenceOpen = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(rawLine);
+    if (fenceOpen) {
+      flushParagraph();
+      const fenceChar = fenceOpen[1].charAt(0);
+      const fenceLen = fenceOpen[1].length;
+      let j = i + 1;
+      let kept = 0;
+      let omitted = 0;
+      while (j < totalLines) {
+        const codeLine = lines[j];
+        if (isFenceClose(codeLine, fenceChar, fenceLen)) {
+          j++;
+          break;
         }
-        inCode = false;
-        codeFence = "";
-        codeCount = 0;
-        codeOmitted = 0;
-      } else {
-        if (codeCount < MAX_CODE_LINES) {
-          pushPara(rawLine.trimEnd() ? `    ${rawLine.trimEnd()}` : "    ");
+        if (kept < MAX_CODE_LINES) {
+          if (!truncated) pushPara(`    ${codeLine}`);
+          kept++;
         } else {
-          codeOmitted++;
+          omitted++;
         }
-        codeCount++;
+        j++;
       }
+      if (omitted > 0 && !truncated) {
+        pushPara(`    ${t("mdCodeOmitted", { count: omitted })}`);
+      }
+      i = j;
       continue;
     }
 
-    // Opening fenced code block
-    const fenceMatch = /^ {0,3}(`{3,}|~{3,})([^\n]*)$/.exec(rawLine);
-    if (fenceMatch) {
-      inCode = true;
-      codeFence = fenceMatch[1];
-      codeCount = 0;
-      codeOmitted = 0;
-      const lang = fenceMatch[2].trim().split(/\s+/)[0] || "";
-      if (lang) pushPara(`[${lang}]`);
+    // HTML <table> blocks (tags may span lines).
+    if (
+      /^(?:<(?:div|center|section|article|figure)\b[^>]*>\s*)*<table\b/i.test(tLine)
+    ) {
+      let end = -1;
+      for (let k = i; k < totalLines; k++) {
+        if (/<\/table\s*>/i.test(lines[k])) {
+          end = k;
+          break;
+        }
+      }
+      if (end >= 0) {
+        flushParagraph();
+        const tableHtml = lines.slice(i, end + 1).join("\n");
+        const trRe = /<tr\b[^>]*>([\s\S]*?)<\/tr>/gi;
+        let tr: RegExpExecArray | null;
+        while ((tr = trRe.exec(tableHtml)) !== null && !truncated) {
+          const cellRe = /<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi;
+          let cm: RegExpExecArray | null;
+          const cells: string[] = [];
+          while ((cm = cellRe.exec(tr[1])) !== null) {
+            const cleaned = clean(extractImagesFrom(cm[1]));
+            cells.push(cleaned);
+          }
+          if (cells.some((c) => c !== "") && !truncated) pushPara(cells.join(" | "));
+        }
+        i = end + 1;
+        continue;
+      }
+    }
+
+    // <summary>text</summary> -> ▸ text
+    const summaryRaw = extractSummaryInner(rawLine);
+    if (summaryRaw !== null) {
+      flushParagraph();
+      handleHeadingText(3, summaryRaw);
+      i++;
       continue;
     }
 
-    let line = rawLine.trim();
-    if (!line) continue;
-
-    // Strip HTML details/summary wrappers gracefully
-    const summaryMatch = /<summary\b[^>]*>([\s\S]*?)<\/summary>/i.exec(line);
-    if (summaryMatch) {
-      const sText = cleanInlineMarkdown(summaryMatch[1]);
-      if (sText) pushPara(frameHeading(3, sText));
-      continue;
-    }
-    if (/^<\/?(?:details|div|p|center|section|article|header|footer|table|thead|tbody|tfoot|tr|td|th|picture|source|figure|figcaption|ul|ol)\b[^>]*>$/i.test(line)) {
+    // Standalone HTML block wrapper tags.
+    if (
+      /^<\/?(?:div|p|center|section|figure|picture|source|details|summary|article|header|footer)\b[^>]*\/?>\s*$/i.test(
+        tLine,
+      )
+    ) {
+      flushParagraph();
+      i++;
       continue;
     }
 
-    // Extract HTML <img ...> tags (preserving surrounding text if any)
-    const imgSrcs: string[] = [];
-    line = line.replace(/<a\b[^>]*>\s*(<img\b[^>]*>)\s*<\/a>/gi, (_full, imgTag: string) => {
-      const src = getHtmlAttr(imgTag, "src") || getHtmlAttr(imgTag, "data-src");
-      if (src) imgSrcs.push(src);
-      return " ";
-    });
-    line = line.replace(/<img\b[^>]*>/gi, (imgTag: string) => {
-      const src = getHtmlAttr(imgTag, "src") || getHtmlAttr(imgTag, "data-src");
-      if (src) imgSrcs.push(src);
-      return " ";
-    });
-
-    // Extract linked Markdown images [![alt](imgUrl)](linkUrl) and plain ![alt](imgUrl)
-    line = line.replace(/\[!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)\]\([^)]*\)/g, (_full, imgUrl: string) => {
-      imgSrcs.push(imgUrl);
-      return " ";
-    });
-    line = line.replace(/!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_full, imgUrl: string) => {
-      imgSrcs.push(imgUrl);
-      return " ";
-    });
-
-    for (const src of imgSrcs) {
-      if (!truncated) pushImage(src);
-    }
-
-    line = line.trim();
-    if (!line || truncated) continue;
-
-    // HTML headings <h1>-<h6>
-    const htmlH = /^<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>$/i.exec(line);
-    if (htmlH) {
-      const level = parseInt(htmlH[1], 10);
-      const t = cleanInlineMarkdown(htmlH[2]);
-      if (t) pushPara(frameHeading(level, t));
+    // Single-line HTML headings.
+    const htmlHead = /^<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>\s*$/i.exec(tLine);
+    if (htmlHead) {
+      flushParagraph();
+      handleHeadingText(parseInt(htmlHead[1], 10), htmlHead[2]);
+      i++;
       continue;
     }
 
-    // Horizontal rule
-    if (/^(?:[-*_]\s*){3,}$/.test(line) || /^<hr\b[^>]*\/?>$/i.test(line)) {
+    // HTML horizontal rule.
+    if (/^<hr\b[^>]*\/?>\s*$/i.test(tLine)) {
+      flushParagraph();
       pushPara("────────");
+      i++;
       continue;
     }
 
-    // Markdown heading
-    const mdH = /^(#{1,6})\s+(.+?)\s*#*$/.exec(line);
-    if (mdH) {
-      const t = cleanInlineMarkdown(mdH[2]);
-      if (t) pushPara(frameHeading(mdH[1].length, t));
+    // ATX heading.
+    const atx = /^(#{1,6})[ \t]+(.*)$/.exec(tLine);
+    if (atx) {
+      flushParagraph();
+      const headingText = atx[2].replace(/[ \t]+#+[ \t]*$/, "").trim();
+      if (headingText) handleHeadingText(atx[1].length, headingText);
+      i++;
       continue;
     }
 
-    // Skip Markdown table separator row
-    if (/^\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?$/.test(line) || /^\|?\s*:?-{3,}:?\s*\|$/.test(line)) {
+    // Markdown horizontal rule.
+    if (/^(?:[-*_][ \t]*){3,}$/.test(tLine)) {
+      flushParagraph();
+      pushPara("────────");
+      i++;
       continue;
     }
 
-    // Markdown table row
-    if (line.includes("|") && (/^\|.*\|$/.test(line) || line.split("|").length >= 3)) {
-      const trimmedRow = line.replace(/^\|/, "").replace(/\|$/, "");
-      const cells = trimmedRow.split("|").map((c) => cleanInlineMarkdown(c));
-      if (cells.some((c) => c !== "")) {
-        pushPara(cells.join(" | "));
+    // Blockquote / GitHub alert block.
+    if (/^ {0,3}>/.test(rawLine)) {
+      flushParagraph();
+      let j = i;
+      let quoteLines: string[] = [];
+      let alertKey = "";
+      const flushQuoteSegment = (): void => {
+        if (quoteLines.length === 0 && !alertKey) return;
+        const joined = joinSoftLines(quoteLines);
+        quoteLines = [];
+        if (truncated) {
+          alertKey = "";
+          return;
+        }
+        let rest = joined;
+        if (rest) rest = extractImagesFrom(rest);
+        if (truncated) {
+          alertKey = "";
+          return;
+        }
+        const cleaned = rest ? clean(rest) : "";
+        if (alertKey) {
+          const label = t(alertKey);
+          if (cleaned) {
+            pushPara(`▎ ${label} ${cleaned}`);
+          } else {
+            pushPara(`▎ ${label}`);
+          }
+          alertKey = "";
+        } else if (cleaned) {
+          pushPara(`▎ ${cleaned}`);
+        }
+      };
+      while (j < totalLines) {
+        const rawJ = lines[j];
+        const qm = /^ {0,3}>[ \t]?(.*)$/.exec(rawJ);
+        if (qm) {
+          let content = qm[1].trim();
+          const alertM = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(.*)$/i.exec(
+            content,
+          );
+          if (alertM) {
+            flushQuoteSegment();
+            const kind = alertM[1].toUpperCase();
+            alertKey =
+              kind === "TIP"
+                ? "mdAlertTip"
+                : kind === "IMPORTANT"
+                  ? "mdAlertImportant"
+                  : kind === "WARNING"
+                    ? "mdAlertWarning"
+                    : kind === "CAUTION"
+                      ? "mdAlertCaution"
+                      : "mdAlertNote";
+            content = alertM[2].trim();
+            if (content) quoteLines.push(content);
+            j++;
+            continue;
+          }
+          if (content) quoteLines.push(content);
+          j++;
+          continue;
+        }
+        if (!rawJ.trim() || isContinuationBreaker(rawJ)) break;
+        quoteLines.push(rawJ.trim());
+        j++;
       }
+      flushQuoteSegment();
+      i = j;
       continue;
     }
 
-    // Blockquote
-    if (line.startsWith(">")) {
-      const quoteText = cleanInlineMarkdown(line.replace(/^(?:>\s*)+/, ""));
-      if (quoteText) pushPara(`「${quoteText}」`);
+    // Lists (bullet, ordered, task; nested via 2-space indentation levels).
+    if (listItemRe.test(rawLine)) {
+      flushParagraph();
+      type ListItem = {
+        level: number;
+        orderedMarker: string;
+        taskMark: string;
+        lines: string[];
+      };
+      const items: ListItem[] = [];
+      let j = i;
+      while (j < totalLines) {
+        const rawJ = lines[j];
+        const tJ = rawJ.trim();
+        if (!tJ) break;
+        const lm = listItemRe.exec(rawJ);
+        if (lm) {
+          const indentWidth = lm[1].replace(/\t/g, "  ").length;
+          const level = Math.min(6, Math.floor(indentWidth / 2));
+          const marker = lm[2];
+          let content = (lm[3] || "").trim();
+          const orderedMarker = marker === "-" || marker === "*" || marker === "+" ? "" : marker;
+          let taskMark = "";
+          const taskM = /^\[([ xX])\](?:[ \t]+|$)(.*)$/.exec(content);
+          if (taskM) {
+            taskMark = taskM[1].toLowerCase() === "x" ? "☑" : "☐";
+            content = taskM[2].trim();
+          }
+          items.push({
+            level,
+            orderedMarker,
+            taskMark,
+            lines: content ? [content] : [],
+          });
+          j++;
+          continue;
+        }
+        if (items.length === 0 || isContinuationBreaker(rawJ)) break;
+        items[items.length - 1].lines.push(tJ);
+        j++;
+      }
+      for (const item of items) {
+        if (truncated) break;
+        const joined = joinSoftLines(item.lines);
+        let rest = joined;
+        if (rest) rest = extractImagesFrom(rest);
+        if (truncated) break;
+        const cleaned = rest ? clean(rest) : "";
+        if (!cleaned && !item.taskMark) continue;
+        let prefix = "  ".repeat(item.level);
+        if (item.orderedMarker) {
+          prefix += `${item.orderedMarker} `;
+        } else {
+          prefix += item.level === 0 ? "• " : "◦ ";
+        }
+        if (item.taskMark) prefix += `${item.taskMark} `;
+        pushPara(prefix + cleaned);
+      }
+      i = j;
       continue;
     }
 
-    // List items (bullet, numbered, task)
-    const taskMatch = /^[-*+]\s+\[([ xX])\]\s+(.*)$/.exec(line);
-    if (taskMatch) {
-      const mark = taskMatch[1].toLowerCase() === "x" ? "☑" : "☐";
-      const t = cleanInlineMarkdown(taskMatch[2]);
-      if (t) pushPara(`• ${mark} ${t}`);
-      continue;
-    }
-    const listMatch = /^(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line);
-    if (listMatch) {
-      const t = cleanInlineMarkdown(listMatch[1]);
-      if (t) pushPara(`• ${t}`);
+    // Pipe table.
+    if (pipeTableStart(i)) {
+      flushParagraph();
+      let j = i;
+      while (j < totalLines && !truncated) {
+        const tJ = lines[j].trim();
+        if (!tJ) break;
+        if (isPipeSeparator(tJ)) {
+          j++;
+          continue;
+        }
+        if (tJ.indexOf("|") < 0) break;
+        let core = tJ;
+        if (core.charAt(0) === "|") core = core.slice(1);
+        if (core.charAt(core.length - 1) === "|") core = core.slice(0, core.length - 1);
+        const rawCells = core.split("|");
+        const cells: string[] = [];
+        for (const rawCell of rawCells) {
+          cells.push(clean(extractImagesFrom(rawCell)));
+        }
+        if (cells.some((c) => c !== "")) pushPara(cells.join(" | "));
+        j++;
+      }
+      i = j;
       continue;
     }
 
-    const cleaned = cleanInlineMarkdown(line);
-    if (cleaned) {
-      pushPara(cleaned);
+    // Plain paragraph accumulation with setext heading lookahead.
+    if (i + 1 < totalLines && /^ {0,3}(?:=+|-+)[ \t]*$/.test(lines[i + 1])) {
+      paraBuffer.push(tLine);
+      const joined = joinSoftLines(paraBuffer);
+      paraBuffer.length = 0;
+      const level = lines[i + 1].trim().charAt(0) === "=" ? 1 : 2;
+      if (joined) handleHeadingText(level, joined);
+      i += 2;
+      continue;
     }
+    paraBuffer.push(tLine);
+    i++;
   }
 
-  if (inCode && codeOmitted > 0 && !truncated) {
-    pushPara(`    ${t("mdCodeOmitted", { count: codeOmitted })}`);
-  }
+  if (!truncated) flushParagraph();
+
   if (truncated) {
     paragraphs.push(
       t("mdTruncated", { max: MAX_PARAGRAPHS, url: `${SITE_ORIGIN}/${ctx.owner}/${ctx.repo}` }),

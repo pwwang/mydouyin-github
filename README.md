@@ -28,7 +28,7 @@ https://raw.githubusercontent.com/pwwang/mydouyin-github/main/index.json
 Or install directly via CLI:
 
 ```bash
-mydouyin plugin install https://raw.githubusercontent.com/pwwang/mydouyin-github/main/dist/github-0.2.0.mdp
+mydouyin plugin install https://raw.githubusercontent.com/pwwang/mydouyin-github/main/dist/github-0.2.1.mdp
 ```
 
 ## Development & Verification
