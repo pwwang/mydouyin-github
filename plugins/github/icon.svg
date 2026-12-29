@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2D333B"/>
+      <stop offset="100%" stop-color="#0D1117"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#58A6FF"/>
+      <stop offset="100%" stop-color="#3FB950"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="128" height="128" rx="28" ry="28" fill="url(#bg)"/>
+  <rect x="3" y="3" width="122" height="122" rx="25" ry="25" fill="none" stroke="#444C56" stroke-opacity="0.45" stroke-width="2"/>
+  <!-- Git trunk and branch -->
+  <path d="M40 41V87" stroke="#F0F6FC" stroke-width="9" stroke-linecap="round"/>
+  <path d="M40 72C40 56 84 62 84 44" fill="none" stroke="url(#accent)" stroke-width="9" stroke-linecap="round"/>
+  <!-- Nodes -->
+  <circle cx="40" cy="34" r="11" fill="#F0F6FC"/>
+  <circle cx="40" cy="34" r="5" fill="#161B22"/>
+  <circle cx="40" cy="94" r="11" fill="#F0F6FC"/>
+  <circle cx="40" cy="94" r="5" fill="#161B22"/>
+  <circle cx="84" cy="36" r="11" fill="#58A6FF"/>
+  <circle cx="84" cy="36" r="5" fill="#0D1117"/>
+  <!-- Subtle feed/play accent badge -->
+  <circle cx="86" cy="86" r="17" fill="#3FB950"/>
+  <path d="M81 78.5L94 86L81 93.5Z" fill="#0D1117" stroke="#0D1117" stroke-width="2" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,253 @@
+{
+  "id": "github",
+  "version": "0.1.0",
+  "apiVersion": 2,
+  "name": "MyGitHub",
+  "label": "GitHub",
+  "aliases": ["github", "gh", "mygithub", "git", "开源"],
+  "group": "read_listen",
+  "layout": "feed",
+  "accentColor": "#24292F",
+  "homePreload": true,
+  "entry": "plugin.ts",
+  "icon": "icon.svg",
+  "iconPng": "icon.png",
+  "searchHint": "搜索 GitHub 仓库、语言、主题，或粘贴 github.com/owner/repo 链接…",
+  "network": {
+    "baseUrl": "https://github.com",
+    "loginUrl": "https://github.com/login",
+    "proxyPolicy": "system",
+    "imageReferer": "https://github.com/",
+    "allowedHosts": [
+      "github.com",
+      "*.github.com",
+      "api.github.com",
+      "raw.githubusercontent.com",
+      "opengraph.githubassets.com",
+      "avatars.githubusercontent.com",
+      "camo.githubusercontent.com",
+      "user-images.githubusercontent.com",
+      "*.githubusercontent.com",
+      "img.shields.io"
+    ]
+  },
+  "auth": {
+    "webSign": true,
+    "cookieDomains": ["github.com"],
+    "clearCookies": [
+      "user_session",
+      "logged_in",
+      "__Host-user_session_same_site"
+    ]
+  },
+  "capabilities": [
+    "home",
+    "catalog",
+    "detail",
+    "search",
+    "suggest",
+    "reader",
+    "comments",
+    "interact",
+    "cookie_auth",
+    "settings"
+  ],
+  "channels": [
+    { "id": "home", "title": "首页", "kind": "shelves" },
+    {
+      "id": "trending",
+      "title": "趋势",
+      "kind": "grid",
+      "filters": [
+        {
+          "key": "since",
+          "label": "周期",
+          "options": [
+            { "value": "daily", "label": "今日" },
+            { "value": "weekly", "label": "本周" },
+            { "value": "monthly", "label": "本月" }
+          ]
+        },
+        {
+          "key": "language",
+          "label": "语言",
+          "options": [
+            { "value": "", "label": "全部" },
+            { "value": "TypeScript", "label": "TypeScript" },
+            { "value": "JavaScript", "label": "JavaScript" },
+            { "value": "Python", "label": "Python" },
+            { "value": "Go", "label": "Go" },
+            { "value": "Rust", "label": "Rust" },
+            { "value": "C++", "label": "C++" },
+            { "value": "C", "label": "C" },
+            { "value": "Java", "label": "Java" },
+            { "value": "R", "label": "R" },
+            { "value": "Shell", "label": "Shell" },
+            { "value": "Swift", "label": "Swift" },
+            { "value": "Kotlin", "label": "Kotlin" },
+            { "value": "Zig", "label": "Zig" },
+            { "value": "Vue", "label": "Vue" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "explore",
+      "title": "发现",
+      "kind": "grid",
+      "filters": [
+        {
+          "key": "topic",
+          "label": "主题",
+          "options": [
+            { "value": "", "label": "全部" },
+            { "value": "ai", "label": "ai" },
+            { "value": "llm", "label": "llm" },
+            { "value": "agent", "label": "agent" },
+            { "value": "web", "label": "web" },
+            { "value": "cli", "label": "cli" },
+            { "value": "rust", "label": "rust" },
+            { "value": "bioinformatics", "label": "bioinformatics" },
+            { "value": "database", "label": "database" },
+            { "value": "devtools", "label": "devtools" },
+            { "value": "self-hosted", "label": "self-hosted" },
+            { "value": "awesome", "label": "awesome" }
+          ]
+        },
+        {
+          "key": "language",
+          "label": "语言",
+          "options": [
+            { "value": "", "label": "全部" },
+            { "value": "TypeScript", "label": "TypeScript" },
+            { "value": "JavaScript", "label": "JavaScript" },
+            { "value": "Python", "label": "Python" },
+            { "value": "Go", "label": "Go" },
+            { "value": "Rust", "label": "Rust" },
+            { "value": "C++", "label": "C++" },
+            { "value": "C", "label": "C" },
+            { "value": "Java", "label": "Java" },
+            { "value": "R", "label": "R" },
+            { "value": "Shell", "label": "Shell" },
+            { "value": "Swift", "label": "Swift" },
+            { "value": "Kotlin", "label": "Kotlin" },
+            { "value": "Zig", "label": "Zig" },
+            { "value": "Vue", "label": "Vue" }
+          ]
+        },
+        {
+          "key": "sort",
+          "label": "排序",
+          "options": [
+            { "value": "stars", "label": "最热" },
+            { "value": "updated", "label": "最新更新" },
+            { "value": "forks", "label": "最多 Fork" },
+            { "value": "help-wanted-issues", "label": "活跃求助" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "releases",
+      "title": "新星",
+      "kind": "grid",
+      "filters": [
+        {
+          "key": "since",
+          "label": "创建于",
+          "options": [
+            { "value": "7", "label": "近7天" },
+            { "value": "30", "label": "近30天" },
+            { "value": "90", "label": "近90天" }
+          ]
+        },
+        {
+          "key": "language",
+          "label": "语言",
+          "options": [
+            { "value": "", "label": "全部" },
+            { "value": "TypeScript", "label": "TypeScript" },
+            { "value": "JavaScript", "label": "JavaScript" },
+            { "value": "Python", "label": "Python" },
+            { "value": "Go", "label": "Go" },
+            { "value": "Rust", "label": "Rust" },
+            { "value": "C++", "label": "C++" },
+            { "value": "C", "label": "C" },
+            { "value": "Java", "label": "Java" },
+            { "value": "R", "label": "R" },
+            { "value": "Shell", "label": "Shell" },
+            { "value": "Swift", "label": "Swift" },
+            { "value": "Kotlin", "label": "Kotlin" },
+            { "value": "Zig", "label": "Zig" },
+            { "value": "Vue", "label": "Vue" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "me",
+      "title": "我的",
+      "kind": "grid",
+      "filters": [
+        {
+          "key": "tab",
+          "label": "栏目",
+          "options": [
+            { "value": "starred", "label": "我的星标" },
+            { "value": "repos", "label": "我的仓库" },
+            { "value": "watching", "label": "正在关注" },
+            { "value": "received", "label": "动态推荐" }
+          ]
+        }
+      ]
+    }
+  ],
+  "catalogFilters": [
+    {
+      "key": "language",
+      "label": "语言",
+      "options": [
+        { "value": "", "label": "全部" },
+        { "value": "TypeScript", "label": "TypeScript" },
+        { "value": "JavaScript", "label": "JavaScript" },
+        { "value": "Python", "label": "Python" },
+        { "value": "Go", "label": "Go" },
+        { "value": "Rust", "label": "Rust" },
+        { "value": "C++", "label": "C++" },
+        { "value": "C", "label": "C" },
+        { "value": "Java", "label": "Java" },
+        { "value": "R", "label": "R" },
+        { "value": "Shell", "label": "Shell" },
+        { "value": "Swift", "label": "Swift" },
+        { "value": "Kotlin", "label": "Kotlin" },
+        { "value": "Zig", "label": "Zig" },
+        { "value": "Vue", "label": "Vue" }
+      ]
+    },
+    {
+      "key": "sort",
+      "label": "排序",
+      "options": [
+        { "value": "", "label": "综合" },
+        { "value": "stars", "label": "星标最多" },
+        { "value": "updated", "label": "最新更新" },
+        { "value": "forks", "label": "Fork 最多" }
+      ]
+    },
+    {
+      "key": "pushed",
+      "label": "最近更新",
+      "options": [
+        { "value": "", "label": "全部" },
+        { "value": "30", "label": "近30天" },
+        { "value": "365", "label": "近1年" }
+      ]
+    }
+  ],
+  "open": {
+    "urlHosts": ["github.com", "www.github.com"],
+    "idPattern": "(?:github\\.com/|^)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\\.git)?(?:/|$|\\?|#)",
+    "idQueryParams": ["repo", "id"],
+    "searchQueryParams": ["q", "query"]
+  }
+}

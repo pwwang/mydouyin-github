@@ -1,0 +1,45 @@
+{
+  "plugins": [
+    {
+      "id": "github",
+      "name": "MyGitHub",
+      "label": "GitHub",
+      "labelEn": "GitHub",
+      "version": "0.1.0",
+      "author": "pwwang",
+      "description": "免配额趋势榜单与 2:1 OpenGraph 仓库预览卡片，支持 README / 概览 / Release / 根目录文档多章节阅读（含相对路径图片解析与徽章过滤）、Issues 评论抽屉、Star 与关注互动、开发者主页、链接直达及可选 GitHub Token。",
+      "descriptionEn": "Zero-quota GitHub Trending shelves with 2:1 OpenGraph preview cards, multi-chapter README/Overview/Release/doc reader with inline images and badge filtering, Issues comments drawer, Star/Follow interactions, creator profiles, deep links, and optional GitHub Token support.",
+      "group": "read_listen",
+      "accentColor": "#24292F",
+      "capabilities": [
+        "home",
+        "catalog",
+        "detail",
+        "search",
+        "suggest",
+        "reader",
+        "comments",
+        "interact",
+        "cookie_auth",
+        "settings"
+      ],
+      "tags": [
+        "GitHub",
+        "开源",
+        "趋势",
+        "README 阅读",
+        "Issues"
+      ],
+      "tagsEn": [
+        "GitHub",
+        "Open Source",
+        "Trending",
+        "README Reader",
+        "Issues"
+      ],
+      "iconUrl": "https://raw.githubusercontent.com/pwwang/mydouyin-plugins/main/plugins/github/icon.png",
+      "downloadUrl": "https://raw.githubusercontent.com/pwwang/mydouyin-plugins/main/dist/github-0.1.0.mdp",
+      "sha256": "fbb2dedc2e190fd6f1dfc6e30e25185ab2a53f278b8caeae5e27771ab6fc6d50"
+    }
+  ]
+}
