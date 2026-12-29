@@ -33,6 +33,7 @@ import {
   parseRepoRef,
   parseTrendingHtml,
   parseYear,
+  prepareChapterMarkdown,
   searchRepositories,
   setPrefs,
   setToken,
@@ -1099,12 +1100,35 @@ export async function readChapter(bookId: string, itemId: string) {
       }
     }
 
+    const releaseBody = release.body && release.body.trim() ? release.body : t("relNoNotes");
+    const releaseBodyMd = prepareChapterMarkdown(releaseBody, {
+      owner: ref.owner,
+      repo: ref.repo,
+      branch,
+      file: "README.md",
+    });
+    const releaseMdLines: string[] = [`# Release ${release.tag_name}`, ""];
+    if (metaParts.length > 0) {
+      releaseMdLines.push(metaParts.join(" · "), "");
+    }
+    releaseMdLines.push("---", "", releaseBodyMd);
+    if (assets.length > 0) {
+      releaseMdLines.push("", "---", "", `## ${t("relAssets")}`, "");
+      for (const a of assets.slice(0, 20)) {
+        const sizeStr = formatBytes(a.size);
+        releaseMdLines.push(`- ${a.name}${sizeStr ? ` (${sizeStr})` : ""}`);
+      }
+    }
+    const releaseMarkdown = releaseMdLines.join("\n");
+
     return {
       book_id: ref.fullName,
       item_id: targetId,
       title: `Release ${release.tag_name}`,
       paragraphs,
       images: images.length > 0 ? images : undefined,
+      format: "markdown",
+      markdown: releaseMarkdown,
       prev_id: prevId,
       next_id: nextId,
       index: idx,
@@ -1131,12 +1155,16 @@ export async function readChapter(bookId: string, itemId: string) {
       };
     }
     const parsed = markdownToChapter(raw, { owner: ref.owner, repo: ref.repo, branch });
+    const markdown = raw.trim()
+      ? prepareChapterMarkdown(raw, { owner: ref.owner, repo: ref.repo, branch, file: docPath })
+      : "";
     return {
       book_id: ref.fullName,
       item_id: targetId,
       title: docPath,
       paragraphs: parsed.paragraphs.length > 0 ? parsed.paragraphs : [t("docEmpty")],
       images: parsed.images.length > 0 ? parsed.images : undefined,
+      ...(markdown ? { format: "markdown", markdown } : {}),
       prev_id: prevId,
       next_id: nextId,
       index: idx,
@@ -1160,12 +1188,16 @@ export async function readChapter(bookId: string, itemId: string) {
   const paragraphs = parsed.paragraphs.length > 0
     ? parsed.paragraphs
     : [repo?.description?.trim() || t("readmeMissingBody")];
+  const markdown = md.trim()
+    ? prepareChapterMarkdown(md, { owner: ref.owner, repo: ref.repo, branch, file: "README.md" })
+    : "";
   return {
     book_id: ref.fullName,
     item_id: "readme",
     title: "README",
     paragraphs,
     images: parsed.images.length > 0 ? parsed.images : undefined,
+    ...(markdown ? { format: "markdown", markdown } : {}),
     prev_id: prevId,
     next_id: nextId,
     index: idx,

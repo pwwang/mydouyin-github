@@ -1,6 +1,6 @@
 {
   "id": "github",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "apiVersion": 2,
   "name": "MyGitHub",
   "label": "GitHub",
@@ -27,7 +27,12 @@
       "camo.githubusercontent.com",
       "user-images.githubusercontent.com",
       "*.githubusercontent.com",
-      "img.shields.io"
+      "img.shields.io",
+      "badgen.net",
+      "pepy.tech",
+      "codecov.io",
+      "coveralls.io",
+      "badge.fury.io"
     ]
   },
   "capabilities": [

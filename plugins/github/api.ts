@@ -20,7 +20,7 @@ export const SITE_ORIGIN = "https://github.com";
 export const API_ORIGIN = "https://api.github.com";
 export const RAW_ORIGIN = "https://raw.githubusercontent.com";
 export const OPENGRAPH_ORIGIN = "https://opengraph.githubassets.com";
-export const USER_AGENT = "MyDouyin-MyGitHub/0.2.1";
+export const USER_AGENT = "MyDouyin-MyGitHub/0.3.0";
 
 const TTL_TRENDING_MS = 20 * 60 * 1000;
 const TTL_SEARCH_MS = 15 * 60 * 1000;
@@ -1030,6 +1030,647 @@ export function resolveRepoAssetUrl(
   return `${RAW_ORIGIN}/${ctx.owner}/${ctx.repo}/${branch}/${parts.join("/")}`;
 }
 
+// ---------- Native Markdown Preparation (#1786 / desktop 0.3.44) ----------
+
+const MD_READER_MAX_CHARS = 400000;
+const MD_ESCAPABLE_PUNCT = /^[!"#$%&'()*+,\-.\/:;<=>?@\[\\\]^_`{|}~]$/;
+
+interface MarkdownContext {
+  owner: string;
+  repo: string;
+  branch: string;
+  file?: string;
+}
+
+type MdUrlRole = "link" | "image";
+
+function mdIsHexChar(ch: string): boolean {
+  const c = ch.charCodeAt(0);
+  return (c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102);
+}
+
+function encodeMdPathSegment(seg: string): string {
+  let out = "";
+  let start = 0;
+  for (let i = 0; i < seg.length; i++) {
+    if (
+      seg.charAt(i) === "%" &&
+      i + 2 < seg.length &&
+      mdIsHexChar(seg.charAt(i + 1)) &&
+      mdIsHexChar(seg.charAt(i + 2))
+    ) {
+      if (i > start) out += encodeURIComponent(seg.slice(start, i));
+      out += seg.slice(i, i + 3);
+      i += 2;
+      start = i + 1;
+    }
+  }
+  if (start < seg.length) out += encodeURIComponent(seg.slice(start));
+  return out;
+}
+
+function mdFileInfo(ctx: MarkdownContext): { dir: string[]; path: string[] } {
+  const file = (ctx.file || "README.md").trim().replace(/^\/+/, "") || "README.md";
+  const resolved: string[] = [];
+  for (const seg of file.split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") {
+      if (resolved.length > 0) resolved.pop();
+      continue;
+    }
+    resolved.push(seg);
+  }
+  if (resolved.length === 0) resolved.push("README.md");
+  return { dir: resolved.slice(0, -1), path: resolved };
+}
+
+function mdEncodeRepoPath(segs: string[]): string {
+  return segs.map(encodeMdPathSegment).join("/");
+}
+
+function mdResolveRepoPath(
+  pathPart: string,
+  info: { dir: string[]; path: string[] },
+): string[] {
+  if (pathPart === "") return info.path.slice();
+  const fromRoot = pathPart.charAt(0) === "/";
+  const segs = fromRoot ? [] : info.dir.slice();
+  for (const part of pathPart.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      if (segs.length > 0) segs.pop();
+      continue;
+    }
+    segs.push(part);
+  }
+  return segs;
+}
+
+function rewriteMdUrl(raw: string, role: MdUrlRole, ctx: MarkdownContext): string {
+  let u = raw.trim();
+  if (u.charAt(0) === "<" && u.charAt(u.length - 1) === ">") {
+    u = u.slice(1, -1).trim();
+  }
+  if (!u) return "";
+
+  const owner = ctx.owner.trim();
+  const repo = ctx.repo.trim();
+  const branch = ctx.branch.trim() || "HEAD";
+  const info = mdFileInfo(ctx);
+
+  if (u.startsWith("//")) {
+    u = `https:${u}`;
+  }
+
+  if (u.charAt(0) === "#") {
+    if (role === "image") return u;
+    return `${SITE_ORIGIN}/${owner}/${repo}/blob/${branch}/${mdEncodeRepoPath(info.path)}${u}`;
+  }
+
+  if (/^https?:\/\//i.test(u)) {
+    if (role === "image") {
+      const gh = /^https?:\/\/(?:www\.)?github\.com\/([^/]+)\/([^/]+)\/(?:blob|raw)\/([^/?#]+)\/([^?#]+)(?:[?#].*)?$/i.exec(
+        u,
+      );
+      if (gh) {
+        return `${RAW_ORIGIN}/${gh[1]}/${gh[2]}/${gh[3]}/${gh[4]}`;
+      }
+    }
+    return u;
+  }
+
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(u)) {
+    return u;
+  }
+
+  let pathPart = u;
+  let query = "";
+  let fragment = "";
+  const hashIdx = pathPart.indexOf("#");
+  if (hashIdx >= 0) {
+    fragment = pathPart.slice(hashIdx);
+    pathPart = pathPart.slice(0, hashIdx);
+  }
+  const qIdx = pathPart.indexOf("?");
+  if (qIdx >= 0) {
+    query = pathPart.slice(qIdx);
+    pathPart = pathPart.slice(0, qIdx);
+  }
+  const resolved = mdResolveRepoPath(pathPart, info);
+  const encodedPath = mdEncodeRepoPath(resolved);
+  if (role === "image") {
+    return `${RAW_ORIGIN}/${owner}/${repo}/${branch}/${encodedPath}${query}`;
+  }
+  return `${SITE_ORIGIN}/${owner}/${repo}/blob/${branch}/${encodedPath}${query}${fragment}`;
+}
+
+function mdCodeSpanEnd(s: string, start: number): number {
+  let runEnd = start + 1;
+  while (runEnd < s.length && s.charAt(runEnd) === "`") runEnd++;
+  const runLen = runEnd - start;
+  let search = runEnd;
+  while (search < s.length) {
+    if (s.charAt(search) === "`") {
+      let k = search + 1;
+      while (k < s.length && s.charAt(k) === "`") k++;
+      if (k - search === runLen) return k;
+      search = k;
+    } else {
+      search++;
+    }
+  }
+  return runEnd;
+}
+
+function mdFindMatchingBracket(s: string, open: number): number {
+  let depth = 0;
+  for (let j = open; j < s.length; j++) {
+    const c = s.charAt(j);
+    if (c === "\\" && j + 1 < s.length) {
+      j++;
+      continue;
+    }
+    if (c === "`") {
+      const end = mdCodeSpanEnd(s, j);
+      if (end > j) {
+        j = end - 1;
+        continue;
+      }
+    }
+    if (c === "[") {
+      depth++;
+    } else if (c === "]") {
+      depth--;
+      if (depth === 0) return j;
+    }
+  }
+  return -1;
+}
+
+function mdParseInlineParen(
+  s: string,
+  open: number,
+): { inner: string; end: number } | null {
+  if (s.charAt(open) !== "(") return null;
+  let depth = 1;
+  let quote = "";
+  let angle = false;
+  let destPending = true;
+  let k = open + 1;
+  while (k < s.length) {
+    const c = s.charAt(k);
+    if (c === "\n" || c === "\r") return null;
+    if (quote) {
+      if (c === quote) quote = "";
+      k++;
+      continue;
+    }
+    if (angle) {
+      if (c === ">") angle = false;
+      k++;
+      continue;
+    }
+    if (c === "\\" && k + 1 < s.length) {
+      k += 2;
+      continue;
+    }
+    if (destPending) {
+      if (/\s/.test(c)) {
+        k++;
+        continue;
+      }
+      if (c === "<") {
+        angle = true;
+        destPending = false;
+        k++;
+        continue;
+      }
+      destPending = false;
+    }
+    if ((c === '"' || c === "'") && k > open + 1 && /\s/.test(s.charAt(k - 1))) {
+      quote = c;
+      k++;
+      continue;
+    }
+    if (c === "(") {
+      depth++;
+      k++;
+      continue;
+    }
+    if (c === ")") {
+      depth--;
+      if (depth === 0) return { inner: s.slice(open + 1, k), end: k + 1 };
+      k++;
+      continue;
+    }
+    k++;
+  }
+  return null;
+}
+
+function mdRewriteInlineTarget(inner: string, role: MdUrlRole, ctx: MarkdownContext): string {
+  let p = 0;
+  while (p < inner.length && /\s/.test(inner.charAt(p))) p++;
+  if (p >= inner.length) return inner;
+  let target = "";
+  let restStart = p;
+  if (inner.charAt(p) === "<") {
+    const gt = inner.indexOf(">", p + 1);
+    if (gt >= 0) {
+      target = inner.slice(p + 1, gt);
+      restStart = gt + 1;
+    } else {
+      target = inner.slice(p);
+      restStart = inner.length;
+    }
+  } else {
+    let depth = 0;
+    let q = p;
+    while (q < inner.length) {
+      const c = inner.charAt(q);
+      if (c === "\\" && q + 1 < inner.length) {
+        q += 2;
+        continue;
+      }
+      if (c === "(") {
+        depth++;
+      } else if (c === ")" && depth > 0) {
+        depth--;
+      } else if (depth === 0 && /\s/.test(c)) {
+        break;
+      }
+      q++;
+    }
+    target = inner.slice(p, q);
+    restStart = q;
+  }
+  if (!target) return inner;
+  const rewritten = rewriteMdUrl(target, role, ctx);
+  return inner.slice(0, p) + rewritten + inner.slice(restStart);
+}
+
+function mdTagNameLength(s: string, pos: number): number {
+  if (s.charAt(pos) !== "<") return 0;
+  if (!/[A-Za-z]/.test(s.charAt(pos + 1))) return 0;
+  let j = pos + 1;
+  while (j < s.length && /[A-Za-z0-9-]/.test(s.charAt(j))) j++;
+  const after = s.charAt(j);
+  if (after === ">" || after === "/" || /\s/.test(after)) return j - pos - 1;
+  return 0;
+}
+
+function mdFindTagEnd(s: string, pos: number): number {
+  let quote = "";
+  for (let j = pos + 1; j < s.length; j++) {
+    const c = s.charAt(j);
+    if (quote) {
+      if (c === quote) quote = "";
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      quote = c;
+      continue;
+    }
+    if (c === "\n" || c === "\r") return -1;
+    if (c === ">") return j;
+  }
+  return -1;
+}
+
+function mdRewriteHtmlTag(tag: string, ctx: MarkdownContext): string {
+  let i = 1;
+  while (i < tag.length && /[A-Za-z0-9:-]/.test(tag.charAt(i))) i++;
+  let out = tag.slice(0, i);
+  while (i < tag.length) {
+    const ch = tag.charAt(i);
+    if (ch === ">") {
+      out += tag.slice(i);
+      break;
+    }
+    if (/\s/.test(ch) || ch === "/") {
+      out += ch;
+      i++;
+      continue;
+    }
+    const nameStart = i;
+    let j = i;
+    while (j < tag.length && /[A-Za-z0-9_:.-]/.test(tag.charAt(j))) j++;
+    if (j === nameStart) {
+      out += ch;
+      i++;
+      continue;
+    }
+    const name = tag.slice(nameStart, j);
+    let k = j;
+    while (k < tag.length && /\s/.test(tag.charAt(k))) k++;
+    if (k >= tag.length || tag.charAt(k) !== "=") {
+      out += name;
+      i = j;
+      continue;
+    }
+    k++;
+    while (k < tag.length && /\s/.test(tag.charAt(k))) k++;
+    let value = "";
+    let valueEnd = k;
+    if (k < tag.length && (tag.charAt(k) === '"' || tag.charAt(k) === "'")) {
+      const quote = tag.charAt(k);
+      let v = k + 1;
+      while (v < tag.length && tag.charAt(v) !== quote) v++;
+      value = tag.slice(k + 1, v);
+      valueEnd = v < tag.length ? v + 1 : v;
+    } else {
+      let v = k;
+      while (v < tag.length) {
+        const c = tag.charAt(v);
+        if (/\s/.test(c) || c === ">" || (c === "/" && tag.charAt(v + 1) === ">")) break;
+        v++;
+      }
+      value = tag.slice(k, v);
+      valueEnd = v;
+    }
+    const lower = name.toLowerCase();
+    if (lower === "href" || lower === "src") {
+      const role: MdUrlRole = lower === "src" ? "image" : "link";
+      const rewritten = rewriteMdUrl(value, role, ctx).replace(/"/g, "&quot;");
+      out += `${name}="${rewritten}"`;
+    } else {
+      out += tag.slice(nameStart, valueEnd);
+    }
+    i = valueEnd;
+  }
+  return out;
+}
+
+function rewriteMdInline(text: string, ctx: MarkdownContext): string {
+  let out = "";
+  let i = 0;
+  const n = text.length;
+  while (i < n) {
+    const ch = text.charAt(i);
+    if (ch === "\\" && i + 1 < n && MD_ESCAPABLE_PUNCT.test(text.charAt(i + 1))) {
+      out += text.slice(i, i + 2);
+      i += 2;
+      continue;
+    }
+    if (ch === "`") {
+      const end = mdCodeSpanEnd(text, i);
+      out += text.slice(i, end);
+      i = end;
+      continue;
+    }
+    if (ch === "<") {
+      if (text.slice(i, i + 4) === "<!--") {
+        const end = text.indexOf("-->", i + 4);
+        if (end >= 0) {
+          out += text.slice(i, end + 3);
+          i = end + 3;
+          continue;
+        }
+      }
+      const nameLen = mdTagNameLength(text, i);
+      if (nameLen > 0) {
+        const end = mdFindTagEnd(text, i);
+        if (end >= 0) {
+          out += mdRewriteHtmlTag(text.slice(i, end + 1), ctx);
+          i = end + 1;
+          continue;
+        }
+      }
+      out += ch;
+      i++;
+      continue;
+    }
+    if (ch === "!" && text.charAt(i + 1) === "[") {
+      const close = mdFindMatchingBracket(text, i + 1);
+      if (close < 0) {
+        out += ch;
+        i++;
+        continue;
+      }
+      const labelRaw = text.slice(i + 2, close);
+      const next = text.charAt(close + 1);
+      if (next === "(") {
+        const parsed = mdParseInlineParen(text, close + 1);
+        if (!parsed) {
+          out += text.slice(i, close + 1);
+          i = close + 1;
+          continue;
+        }
+        const newInner = mdRewriteInlineTarget(parsed.inner, "image", ctx);
+        out += `![${labelRaw}](${newInner})`;
+        i = parsed.end;
+        continue;
+      }
+      if (next === "[") {
+        const refClose = mdFindMatchingBracket(text, close + 1);
+        if (refClose >= 0) {
+          out += text.slice(i, refClose + 1);
+          i = refClose + 1;
+          continue;
+        }
+      }
+      out += text.slice(i, close + 1);
+      i = close + 1;
+      continue;
+    }
+    if (ch === "[") {
+      const close = mdFindMatchingBracket(text, i);
+      if (close < 0) {
+        out += ch;
+        i++;
+        continue;
+      }
+      const labelRaw = text.slice(i + 1, close);
+      const next = text.charAt(close + 1);
+      if (next === "(") {
+        const parsed = mdParseInlineParen(text, close + 1);
+        if (!parsed) {
+          out += `[${rewriteMdInline(labelRaw, ctx)}]`;
+          i = close + 1;
+          continue;
+        }
+        const newLabel = rewriteMdInline(labelRaw, ctx);
+        const newInner = mdRewriteInlineTarget(parsed.inner, "link", ctx);
+        out += `[${newLabel}](${newInner})`;
+        i = parsed.end;
+        continue;
+      }
+      if (next === "[") {
+        const refClose = mdFindMatchingBracket(text, close + 1);
+        if (refClose >= 0) {
+          const newLabel = rewriteMdInline(labelRaw, ctx);
+          out += `[${newLabel}]${text.slice(close + 1, refClose + 1)}`;
+          i = refClose + 1;
+          continue;
+        }
+      }
+      out += `[${rewriteMdInline(labelRaw, ctx)}]`;
+      i = close + 1;
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+function normalizeMdRefId(raw: string): string {
+  return raw.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function collectMdImageRefIds(md: string): Record<string, boolean> {
+  const found: Record<string, boolean> = {};
+  const mark = (raw: string): void => {
+    const id = normalizeMdRefId(raw);
+    if (id) found[id] = true;
+  };
+  let pos = 0;
+  while (pos < md.length) {
+    const lineEnd = md.indexOf("\n", pos);
+    const line = md.slice(pos, lineEnd < 0 ? md.length : lineEnd).replace(/\r$/, "");
+    const nextPos = lineEnd < 0 ? md.length : lineEnd + 1;
+    const fenceM = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fenceM) {
+      const fenceChar = fenceM[1].charAt(0);
+      const fenceLen = fenceM[1].length;
+      pos = nextPos;
+      while (pos < md.length) {
+        const e = md.indexOf("\n", pos);
+        const l = md.slice(pos, e < 0 ? md.length : e).replace(/\r$/, "");
+        pos = e < 0 ? md.length : e + 1;
+        const closeM = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(l);
+        if (closeM && closeM[1].charAt(0) === fenceChar && closeM[1].length >= fenceLen) {
+          break;
+        }
+      }
+      continue;
+    }
+    let i = 0;
+    while (i < line.length) {
+      const ch = line.charAt(i);
+      if (ch === "\\" && i + 1 < line.length && MD_ESCAPABLE_PUNCT.test(line.charAt(i + 1))) {
+        i += 2;
+        continue;
+      }
+      if (ch === "`") {
+        i = mdCodeSpanEnd(line, i);
+        continue;
+      }
+      if (ch === "!" && line.charAt(i + 1) === "[") {
+        const close = mdFindMatchingBracket(line, i + 1);
+        if (close < 0) {
+          i++;
+          continue;
+        }
+        const label = line.slice(i + 2, close);
+        const next = line.charAt(close + 1);
+        if (next === "(") {
+          i = close + 1;
+          continue;
+        }
+        if (next === "[") {
+          const refClose = mdFindMatchingBracket(line, close + 1);
+          if (refClose >= 0) {
+            mark(line.slice(close + 2, refClose) || label);
+            i = refClose + 1;
+            continue;
+          }
+        }
+        mark(label);
+        i = close + 1;
+        continue;
+      }
+      i++;
+    }
+    pos = nextPos;
+  }
+  return found;
+}
+
+export function prepareChapterMarkdown(
+  md: string,
+  ctx: { owner: string; repo: string; branch: string; file?: string },
+): string {
+  if (!md) return md;
+  const fullCtx: MarkdownContext = {
+    owner: (ctx.owner || "").trim(),
+    repo: (ctx.repo || "").trim(),
+    branch: (ctx.branch || "").trim() || "HEAD",
+    file: (ctx.file || "README.md").trim() || "README.md",
+  };
+  let source = md;
+  if (source.length > MD_READER_MAX_CHARS) {
+    const repoUrl = `${SITE_ORIGIN}/${fullCtx.owner}/${fullCtx.repo}`;
+    source =
+      source.slice(0, MD_READER_MAX_CHARS) +
+      "\n\n" +
+      t("mdReaderTooLong", { url: repoUrl });
+  }
+  const imageRefIds = collectMdImageRefIds(source);
+  let out = "";
+  let pending = "";
+  const flushInline = (): void => {
+    if (!pending) return;
+    out += rewriteMdInline(pending, fullCtx);
+    pending = "";
+  };
+  let pos = 0;
+  while (pos < source.length) {
+    const lineEnd = source.indexOf("\n", pos);
+    const nextPos = lineEnd < 0 ? source.length : lineEnd + 1;
+    const lineWithEol = source.slice(pos, nextPos);
+    let line = lineWithEol;
+    let eol = "";
+    if (line.endsWith("\n")) {
+      eol = "\n";
+      line = line.slice(0, -1);
+    }
+    if (line.endsWith("\r")) {
+      eol = `\r${eol}`;
+      line = line.slice(0, -1);
+    }
+    const fenceM = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fenceM) {
+      flushInline();
+      const fenceChar = fenceM[1].charAt(0);
+      const fenceLen = fenceM[1].length;
+      let block = lineWithEol;
+      pos = nextPos;
+      while (pos < source.length) {
+        const e = source.indexOf("\n", pos);
+        const np = e < 0 ? source.length : e + 1;
+        const raw = source.slice(pos, np);
+        let l = raw;
+        if (l.endsWith("\n")) l = l.slice(0, -1);
+        if (l.endsWith("\r")) l = l.slice(0, -1);
+        block += raw;
+        pos = np;
+        const closeM = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(l);
+        if (closeM && closeM[1].charAt(0) === fenceChar && closeM[1].length >= fenceLen) {
+          break;
+        }
+      }
+      out += block;
+      continue;
+    }
+    const defM = /^([ \t]*)\[([^\]\n]+)\]:([ \t]*)(?:<([^>\n]*)>|(\S+))(.*)$/.exec(line);
+    if (defM) {
+      flushInline();
+      const id = normalizeMdRefId(defM[2]);
+      const role: MdUrlRole = imageRefIds[id] ? "image" : "link";
+      const target = defM[4] !== undefined ? defM[4] : defM[5] || "";
+      const newTarget = target ? rewriteMdUrl(target, role, fullCtx) : target;
+      out += `${defM[1]}[${defM[2]}]:${defM[3]}${newTarget}${defM[6]}${eol}`;
+      pos = nextPos;
+      continue;
+    }
+    pending += lineWithEol;
+    pos = nextPos;
+  }
+  flushInline();
+  return out;
+}
+
 function getHtmlAttr(tag: string, name: string): string {
   const re = new RegExp(
     "(?:^|\\s)" + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'=<>`]+))",
@@ -1329,8 +1970,7 @@ function cleanInlineMarkdown(text: string, refs: RefMap): string {
 }
 
 function frameHeading(level: number, text: string): string {
-  if (level <= 1) return `❖ ${text}`;
-  if (level === 2) return `◆ ${text}`;
+  if (level <= 2) return `【${text}】`;
   return `▸ ${text}`;
 }
 
@@ -1341,18 +1981,34 @@ function isFenceClose(line: string, fenceChar: string, fenceLen: number): boolea
 
 function isPipeSeparator(line: string): boolean {
   const t = line.trim();
-  if (t.indexOf("|") < 0) return false;
-  let core = t;
-  if (core.charAt(0) === "|") core = core.slice(1);
-  if (core.charAt(core.length - 1) === "|") core = core.slice(0, core.length - 1);
-  const cells = core.split("|");
-  if (cells.length === 0) return false;
-  let hasDash = false;
-  for (const cell of cells) {
-    if (!/^[ \t]*:?-+:?[ \t]*$/.test(cell)) return false;
-    if (cell.indexOf("-") >= 0) hasDash = true;
+  if (t.indexOf("-") < 0) return false;
+  return /^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?$/.test(t);
+}
+
+function splitPipeRow(line: string): string[] {
+  let s = line.trim();
+  if (s.charAt(0) === "|") s = s.slice(1);
+  if (s.charAt(s.length - 1) === "|" && !s.endsWith("\\|")) s = s.slice(0, -1);
+  const out: string[] = [];
+  let cell = "";
+  let code = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s.charAt(i);
+    if (ch === "\\" && i + 1 < s.length && s.charAt(i + 1) === "|") {
+      cell += "|";
+      i++;
+      continue;
+    }
+    if (ch === "|" && !code) {
+      out.push(cell.trim());
+      cell = "";
+      continue;
+    }
+    if (ch === "`") code = !code;
+    cell += ch;
   }
-  return hasDash;
+  out.push(cell.trim());
+  return out;
 }
 
 function extractSummaryInner(line: string): string | null {
@@ -1577,12 +2233,13 @@ export function markdownToChapter(
   };
 
   const pipeTableStart = (idx: number): boolean => {
+    if (idx + 1 >= lines.length) return false;
     const t = lines[idx].trim();
     if (!t || t.indexOf("|") < 0) return false;
     if (isPipeSeparator(t)) return false;
-    if (t.charAt(0) === "|" || t.charAt(t.length - 1) === "|") return true;
-    if (idx + 1 < lines.length && isPipeSeparator(lines[idx + 1].trim())) return true;
-    return false;
+    const delim = lines[idx + 1].trim();
+    if (!isPipeSeparator(delim)) return false;
+    return splitPipeRow(t).length === splitPipeRow(delim).length;
   };
 
   const listItemRe = /^([ \t]*)([-*+]|\d+[.)])[ \t]+(.*)$/;
@@ -1850,22 +2507,19 @@ export function markdownToChapter(
       continue;
     }
 
-    // Pipe table.
+    // Pipe table (header + delimiter row with matching cell count).
     if (pipeTableStart(i)) {
       flushParagraph();
       let j = i;
       while (j < totalLines && !truncated) {
-        const tJ = lines[j].trim();
-        if (!tJ) break;
-        if (isPipeSeparator(tJ)) {
+        if (j === i + 1) {
           j++;
           continue;
         }
-        if (tJ.indexOf("|") < 0) break;
-        let core = tJ;
-        if (core.charAt(0) === "|") core = core.slice(1);
-        if (core.charAt(core.length - 1) === "|") core = core.slice(0, core.length - 1);
-        const rawCells = core.split("|");
+        const tJ = lines[j].trim();
+        if (j > i && tJ.indexOf("|") < 0) break;
+        if (!tJ) break;
+        const rawCells = splitPipeRow(tJ);
         const cells: string[] = [];
         for (const rawCell of rawCells) {
           cells.push(clean(extractImagesFrom(rawCell)));

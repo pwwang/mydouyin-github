@@ -100,6 +100,7 @@ const DICTS: Record<Lang, Record<string, string>> = {
     // Markdown converter
     mdCodeOmitted: "... (code block too long, omitted {count} remaining lines)",
     mdTruncated: "... (content truncated to the first {max} paragraphs; view full content at {url})",
+    mdReaderTooLong: "(README too long, truncated for the reader; view full content at {url})",
     mdAlertNote: "Note:",
     mdAlertTip: "Tip:",
     mdAlertImportant: "Important:",
@@ -256,6 +257,7 @@ const DICTS: Record<Lang, Record<string, string>> = {
     // Markdown converter
     mdCodeOmitted: "...（代码块过长，已省略剩余 {count} 行）",
     mdTruncated: "……（内容较长，已截断至前 {max} 段，完整内容请访问 {url}）",
+    mdReaderTooLong: "（README 过长，已为阅读器截断；完整内容请访问 {url}）",
     mdAlertNote: "注意：",
     mdAlertTip: "提示：",
     mdAlertImportant: "重要：",
