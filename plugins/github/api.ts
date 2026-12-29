@@ -1,6 +1,8 @@
 // api.ts — Pure-TS GitHub REST API, raw/doc fetcher, trending HTML scraper,
 // Markdown-to-ReaderChapter converter, caching, auth & prefs for moejs.
 
+import { t } from "./i18n.ts";
+
 declare const host: {
   nowMillis(): number;
   kvGet(key: string): string | undefined;
@@ -18,7 +20,7 @@ export const SITE_ORIGIN = "https://github.com";
 export const API_ORIGIN = "https://api.github.com";
 export const RAW_ORIGIN = "https://raw.githubusercontent.com";
 export const OPENGRAPH_ORIGIN = "https://opengraph.githubassets.com";
-export const USER_AGENT = "MyDouyin-MyGitHub/0.1.0";
+export const USER_AGENT = "MyDouyin-MyGitHub/0.2.0";
 
 const TTL_TRENDING_MS = 20 * 60 * 1000;
 const TTL_SEARCH_MS = 15 * 60 * 1000;
@@ -629,7 +631,7 @@ export async function fetchTrending(language = "", since = "daily"): Promise<Tre
     },
   });
   if (!resp.ok) {
-    throw new GitHubApiError(resp.status, `GitHub 趋势页面请求失败（HTTP ${resp.status}）`);
+    throw new GitHubApiError(resp.status, t("errTrendingHttp", { status: resp.status }));
   }
   const html = await resp.text();
   const rows = parseTrendingHtml(html, periodLabelFromSince(normSince));
@@ -683,8 +685,8 @@ export async function ghApi<T>(
       throw new GitHubApiError(
         401,
         token
-          ? "GitHub Token 无效或已过期，请在插件设置中更新或清除 Personal Access Token（401 Unauthorized）"
-          : "此操作需要 GitHub Personal Access Token 登录（401 Unauthorized）",
+          ? t("err401BadToken")
+          : t("err401NoToken"),
       );
     }
     if (
@@ -693,15 +695,17 @@ export async function ghApi<T>(
     ) {
       throw new GitHubApiError(
         resp.status,
-        "已触发 GitHub API 速率限制（rate limit exceeded）。请在插件设置中添加 GitHub Personal Access Token 以将配额提升至 5000 次/小时。",
+        t("errRateLimit"),
       );
     }
     if (resp.status === 404) {
-      throw new GitHubApiError(404, "未找到对应的 GitHub 资源（404 Not Found）");
+      throw new GitHubApiError(404, t("err404"));
     }
     const parsedErr = parseJSON<{ message?: string }>(bodyText);
-    const detailMsg = parsedErr?.message ? `：${parsedErr.message}` : "";
-    throw new GitHubApiError(resp.status, `GitHub API 请求失败（HTTP ${resp.status}）${detailMsg}`);
+    const msg = parsedErr?.message
+      ? t("errApiHttpDetail", { status: resp.status, detail: parsedErr.message })
+      : t("errApiHttp", { status: resp.status });
+    throw new GitHubApiError(resp.status, msg);
   }
 
   if (opts?.raw) {
@@ -896,10 +900,10 @@ export async function fetchDocRaw(
     headers: { "User-Agent": USER_AGENT },
   });
   if (resp.status === 404) {
-    throw new GitHubApiError(404, `未找到文档 ${cleanPath}`);
+    throw new GitHubApiError(404, t("errDocNotFound", { path: cleanPath }));
   }
   if (!resp.ok) {
-    throw new GitHubApiError(resp.status, `读取文档失败（HTTP ${resp.status}）`);
+    throw new GitHubApiError(resp.status, t("errDocHttp", { status: resp.status }));
   }
   const text = await resp.text();
   cacheWriteTimed(cacheKey, text);
@@ -925,7 +929,7 @@ export async function fetchReadmeRaw(owner: string, repo: string, branch = ""): 
       return text;
     }
     if (resp.status !== 404) {
-      throw new GitHubApiError(resp.status, `README 读取失败（HTTP ${resp.status}）`);
+      throw new GitHubApiError(resp.status, t("errReadmeHttp", { status: resp.status }));
     }
   } catch (e) {
     if (e instanceof GitHubApiError && e.status !== 404) {
@@ -1105,7 +1109,7 @@ export function markdownToChapter(
       const closeRe = new RegExp(`^ {0,3}${codeFence[0]}{${codeFence.length},}\\s*$`);
       if (closeRe.test(rawLine)) {
         if (codeOmitted > 0) {
-          pushPara(`    ...（代码块过长，已省略剩余 ${codeOmitted} 行）`);
+          pushPara(`    ${t("mdCodeOmitted", { count: codeOmitted })}`);
         }
         inCode = false;
         codeFence = "";
@@ -1245,11 +1249,11 @@ export function markdownToChapter(
   }
 
   if (inCode && codeOmitted > 0 && !truncated) {
-    pushPara(`    ...（代码块过长，已省略剩余 ${codeOmitted} 行）`);
+    pushPara(`    ${t("mdCodeOmitted", { count: codeOmitted })}`);
   }
   if (truncated) {
     paragraphs.push(
-      `……（内容较长，已截断至前 ${MAX_PARAGRAPHS} 段，完整内容请访问 https://github.com/${ctx.owner}/${ctx.repo}）`,
+      t("mdTruncated", { max: MAX_PARAGRAPHS, url: `${SITE_ORIGIN}/${ctx.owner}/${ctx.repo}` }),
     );
   }
 

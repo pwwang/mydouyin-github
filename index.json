@@ -5,10 +5,10 @@
       "name": "MyGitHub",
       "label": "GitHub",
       "labelEn": "GitHub",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "author": "pwwang",
-      "description": "免配额趋势榜单与 2:1 OpenGraph 仓库预览卡片，支持 README / 概览 / Release / 根目录文档多章节阅读（含相对路径图片解析与徽章过滤）、Issues 评论抽屉、Star 与关注互动、开发者主页、链接直达及可选 GitHub Token。",
-      "descriptionEn": "Zero-quota GitHub Trending shelves with 2:1 OpenGraph preview cards, multi-chapter README/Overview/Release/doc reader with inline images and badge filtering, Issues comments drawer, Star/Follow interactions, creator profiles, deep links, and optional GitHub Token support.",
+      "description": "默认英文界面（设置中可一键切换简体中文）。免配额趋势榜单与 2:1 OpenGraph 仓库预览卡片，首页/趋势/发现/新星频道每次刷新自动轮换并换一批（支持 F5、Ctrl+R 或重点击当前频道）；支持 README / 概览 / Release / 根目录文档多章节阅读、Issues 评论抽屉、Star 与关注互动、开发者主页、链接直达及可选 GitHub PAT 授权。",
+      "descriptionEn": "English-first UI with a Simplified Chinese (简体中文) switch in Settings. Zero-quota GitHub Trending feeds with 2:1 OpenGraph preview cards and fresh shuffled content on reload across Home/Trending/Explore/Rising (F5, Ctrl+R, or click active channel). Includes multi-chapter README/Overview/Release/doc reader, Issues comments drawer, Star/Follow actions, creator profiles, deep links, and PAT-only GitHub auth.",
       "group": "read_listen",
       "accentColor": "#24292F",
       "capabilities": [
@@ -38,8 +38,8 @@
         "Issues"
       ],
       "iconUrl": "https://raw.githubusercontent.com/pwwang/mydouyin-github/main/plugins/github/icon.png",
-      "downloadUrl": "https://raw.githubusercontent.com/pwwang/mydouyin-github/main/dist/github-0.1.0.mdp",
-      "sha256": "fbb2dedc2e190fd6f1dfc6e30e25185ab2a53f278b8caeae5e27771ab6fc6d50"
+      "downloadUrl": "https://raw.githubusercontent.com/pwwang/mydouyin-github/main/dist/github-0.2.0.mdp",
+      "sha256": "6681b9c793c5bac594cec0a15c0d66570c1848c21cdc70a04519e098d83afd30"
     }
   ]
 }

@@ -6,19 +6,20 @@ Community plugin repository for [MyDouyin](https://github.com/margbug01/MyDouyin
 
 ### MyGitHub (`github`)
 
-Browse GitHub repositories inside MyDouyin as a visual feed with multi-chapter reading:
+Browse GitHub repositories inside MyDouyin as a visual split-pane feed with multi-chapter reading:
 
-- Zero-quota Trending shelves on Home (`daily`, `weekly`, and per-language shelves paginated on scroll)
-- 2:1 OpenGraph repository preview cards (`opengraph.githubassets.com`) with optional owner-avatar cover mode
-- Multi-chapter Reader: `README` (via `raw.githubusercontent.com` first, API fallback), `概览与统计`, up to 6 recent `Releases`, and detected root docs (`CHANGELOG.md`, `CONTRIBUTING.md`, `LICENSE`)
+- **English-first UI** with a language switch in plugin Settings (`English` / `简体中文`)
+- **Fresh content on reload**: Home (`home`), Trending (`hot`), Explore (`column`), and Rising (`video`) rotate queries/periods/topics and deterministically reshuffle on every reload (`F5`, `Ctrl+R`, or clicking the active sidebar channel), plus a **Refresh & reshuffle** button in plugin Settings
+- Zero-quota Trending data from `github.com/trending` and 2:1 OpenGraph repository preview cards (`opengraph.githubassets.com`) with optional owner-avatar cover mode
+- Multi-chapter Reader: `README` (via `raw.githubusercontent.com` first, API fallback), `Overview & stats`, up to 6 recent `Releases`, and detected root docs (`CHANGELOG.md`, `CONTRIBUTING.md`, `LICENSE`)
 - Inline image extraction with relative/blob URL rewriting, badge filtering, framed headings, indented code blocks, compact tables, and safe caps for huge awesome-lists
 - Issues comments drawer with issue replies (read-only)
-- Star/Unstar and Follow/Unfollow interactions, developer profiles, and deep-link opening (`github.com/owner/repo` or `owner/repo`)
-- Optional GitHub Personal Access Token (PAT) in Settings to unlock higher API limits (5,000 req/hr), `我的` tabs, and Star/Follow actions
+- **PAT-only authentication**: configure a GitHub Personal Access Token (`ghp_...` / `github_pat_...`) in plugin Settings (no web-cookie login) to raise API quota to 5,000 req/hr, show the `Me` channel (`Starred`, `My Repos`, `Watching`, `Activity`), and enable Star/Follow actions
+- Developer profiles and deep-link opening (`github.com/owner/repo` or `owner/repo`)
 
 ## Subscribe in MyDouyin
 
-Add the market index URL in MyDouyin (`设置 → 插件市场 → 直链拉取与市场源`):
+Add the market index URL in MyDouyin (`Settings → Plugin Market → Direct URL & Market Sources`):
 
 ```text
 https://raw.githubusercontent.com/pwwang/mydouyin-github/main/index.json
@@ -27,7 +28,7 @@ https://raw.githubusercontent.com/pwwang/mydouyin-github/main/index.json
 Or install directly via CLI:
 
 ```bash
-mydouyin plugin install https://raw.githubusercontent.com/pwwang/mydouyin-github/main/dist/github-0.1.0.mdp
+mydouyin plugin install https://raw.githubusercontent.com/pwwang/mydouyin-github/main/dist/github-0.2.0.mdp
 ```
 
 ## Development & Verification
