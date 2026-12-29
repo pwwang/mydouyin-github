@@ -1,4 +1,4 @@
-# mydouyin-plugins
+# mydouyin-github
 
 Community plugin repository for [MyDouyin](https://github.com/margbug01/MyDouyin), licensed under Apache-2.0.
 
@@ -21,13 +21,13 @@ Browse GitHub repositories inside MyDouyin as a visual feed with multi-chapter r
 Add the market index URL in MyDouyin (`设置 → 插件市场 → 直链拉取与市场源`):
 
 ```text
-https://raw.githubusercontent.com/pwwang/mydouyin-plugins/main/index.json
+https://raw.githubusercontent.com/pwwang/mydouyin-github/main/index.json
 ```
 
 Or install directly via CLI:
 
 ```bash
-mydouyin plugin install https://raw.githubusercontent.com/pwwang/mydouyin-plugins/main/dist/github-0.1.0.mdp
+mydouyin plugin install https://raw.githubusercontent.com/pwwang/mydouyin-github/main/dist/github-0.1.0.mdp
 ```
 
 ## Development & Verification

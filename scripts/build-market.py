@@ -14,7 +14,7 @@ import sys
 import zipfile
 import zlib
 
-DEFAULT_BASE_URL = "https://raw.githubusercontent.com/pwwang/mydouyin-plugins/main"
+DEFAULT_BASE_URL = "https://raw.githubusercontent.com/pwwang/mydouyin-github/main"
 R2_BASE_URL = "https://dl.imclawd.tech/mydouyin/plugins"
 FIXED_ZIP_DT = (1980, 1, 1, 0, 0, 0)
 EXCLUDED_FILES = {"market.json"}

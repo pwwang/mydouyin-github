@@ -37,8 +37,8 @@
         "README Reader",
         "Issues"
       ],
-      "iconUrl": "https://raw.githubusercontent.com/pwwang/mydouyin-plugins/main/plugins/github/icon.png",
-      "downloadUrl": "https://raw.githubusercontent.com/pwwang/mydouyin-plugins/main/dist/github-0.1.0.mdp",
+      "iconUrl": "https://raw.githubusercontent.com/pwwang/mydouyin-github/main/plugins/github/icon.png",
+      "downloadUrl": "https://raw.githubusercontent.com/pwwang/mydouyin-github/main/dist/github-0.1.0.mdp",
       "sha256": "fbb2dedc2e190fd6f1dfc6e30e25185ab2a53f278b8caeae5e27771ab6fc6d50"
     }
   ]
